@@ -1,0 +1,20 @@
+[Desktop Entry]
+Version=1.0
+Type=Application
+Name=便签待办
+Name[zh_CN]=便签待办
+Name[en]=Sticky Todo
+GenericName=待办清单
+GenericName[zh_CN]=待办清单
+Comment=贴在桌面上的便签式待办清单
+Comment[zh_CN]=贴在桌面上的便签式待办清单
+Comment[en]=A sticky-note todo list on your desktop
+Exec=@EXEC@
+Icon=@ICON@
+Terminal=false
+Categories=Office;Utility;
+Keywords=todo;task;sticky;note;便签;待办;清单;
+StartupNotify=false
+StartupWMClass=dev.stickytodo.StickyTodo
+DBusActivatable=false
+X-GNOME-UsesNotifications=true

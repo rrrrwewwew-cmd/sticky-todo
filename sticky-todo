@@ -1,0 +1,6 @@
+#!/bin/sh
+# Launch the sticky-note todo app from a source checkout or an install prefix.
+set -eu
+BASE=$(CDPATH= cd -- "$(dirname -- "$(readlink -f -- "$0")")" && pwd)
+cd "$BASE"
+exec python3 -m sticky_todo "$@"
