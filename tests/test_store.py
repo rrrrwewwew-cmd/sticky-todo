@@ -92,6 +92,22 @@ class StoreTests(unittest.TestCase):
             self.assertEqual(data.settings.theme, "auto")
             self.assertEqual(data.settings.remind_lead_minutes, 0)
 
+    def test_manual_theme_survives_save(self):
+        import tempfile
+
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "sticky-todo" / "data.json"
+            store = Store(path)
+            data, warning = store.load()
+            self.assertIsNone(warning)
+            model = TodoModel(data)
+            for choice in ("dark", "light", "auto"):
+                model.data.settings.theme = choice
+                store.save(model.data)
+                loaded, warning = Store(path).load()
+                self.assertIsNone(warning)
+                self.assertEqual(loaded.settings.theme, choice)
+
 
 if __name__ == "__main__":
     unittest.main()

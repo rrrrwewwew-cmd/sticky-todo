@@ -19,17 +19,63 @@ def normalize_theme(value: object) -> str:
     return "auto"
 
 
+def parse_freedesktop_color_scheme(value: object) -> int | None:
+    """Normalize a Freedesktop color-scheme value.
+
+    The xdg-desktop-portal setting ``org.freedesktop.appearance`` /
+    ``color-scheme`` is an unsigned integer: ``0`` no preference, ``1``
+    prefer dark, ``2`` prefer light. GSettings and the portal both surface
+    that number, sometimes wrapped in a variant or a one-element tuple.
+    """
+    current = value
+    for _ in range(5):
+        unpack = getattr(current, "unpack", None)
+        if callable(unpack):
+            try:
+                current = unpack()
+            except Exception:
+                return None
+            continue
+        if isinstance(current, (list, tuple)):
+            if len(current) == 1:
+                current = current[0]
+                continue
+            return None
+        break
+    if isinstance(current, bool) or current is None:
+        return None
+    if isinstance(current, str):
+        text = current.strip().lower()
+        if text in {"1", "prefer-dark", "dark"}:
+            return 1
+        if text in {"2", "prefer-light", "light"}:
+            return 2
+        if text in {"0", "default", "no-preference"}:
+            return 0
+        return None
+    if isinstance(current, int) and not isinstance(current, bool) and current in (0, 1, 2):
+        return current
+    return None
+
+
 def resolve_dark(
     mode: str,
     color_scheme: str | None,
     theme_name: str | None,
     prefer_dark_flag: bool,
+    freedesktop_scheme: object = None,
 ) -> bool:
     """Resolve whether the sticky note should use the dark palette.
 
-    ``color_scheme`` is the GNOME ``org.gnome.desktop.interface color-scheme``
-    value (``prefer-dark``, ``prefer-light``, or ``default``). Theme name is
-    the GTK theme, used when the color-scheme key is absent or ``default``.
+    Manual ``light`` and ``dark`` win over every system signal. ``auto``
+    follows, in order:
+
+    * GNOME ``org.gnome.desktop.interface color-scheme`` when it is
+      ``prefer-dark`` or ``prefer-light`` (``default`` is not a choice)
+    * Freedesktop ``color-scheme`` (portal or ``org.freedesktop.appearance``):
+      ``1`` dark, ``2`` light, ``0`` no preference
+    * a GTK theme name that contains ``dark``
+    * GTK's ``gtk-application-prefer-dark-theme`` flag
     """
     chosen = normalize_theme(mode)
     if chosen == "dark":
@@ -40,6 +86,11 @@ def resolve_dark(
     if scheme == "prefer-dark":
         return True
     if scheme == "prefer-light":
+        return False
+    freedesktop = parse_freedesktop_color_scheme(freedesktop_scheme)
+    if freedesktop == 1:
+        return True
+    if freedesktop == 2:
         return False
     if theme_name and "dark" in theme_name.lower():
         return True

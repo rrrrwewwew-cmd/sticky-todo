@@ -60,6 +60,77 @@ class InstallTests(unittest.TestCase):
             self.assertFalse(autostart.exists())
             self.assertTrue(data.exists(), "uninstall must keep the user's notes")
 
+    def _print_deps(self, extra):
+        env = os.environ.copy()
+        env.update(extra)
+        with tempfile.TemporaryDirectory() as tmp:
+            home = Path(tmp) / "home"
+            home.mkdir()
+            env["HOME"] = str(home)
+            result = subprocess.run(
+                ["bash", str(ROOT / "install.sh"), "--print-deps"],
+                cwd=ROOT,
+                env=env,
+                check=True,
+                capture_output=True,
+                text=True,
+            )
+            self.assertFalse((home / ".local").exists(), "print-deps must not install files")
+            return result.stdout
+
+    def test_print_deps_fedora_does_not_require_gnome_extension(self):
+        text = self._print_deps(
+            {
+                "STICKY_TODO_FAMILY": "fedora",
+                "XDG_CURRENT_DESKTOP": "KDE",
+                "XDG_SESSION_DESKTOP": "KDE",
+                "DESKTOP_SESSION": "plasma",
+                "STICKY_TODO_TRAY_HOST": "1",
+                "STICKY_TODO_EXTENSIONS": "none",
+            }
+        )
+        self.assertIn("family=fedora\n", text)
+        self.assertIn("dnf install", text)
+        self.assertIn("libayatana-appindicator-gtk3", text)
+        self.assertIn("recommend_extension=no\n", text)
+        self.assertNotIn("gnome-shell-extension", text)
+
+    def test_print_deps_arch_packages(self):
+        text = self._print_deps(
+            {
+                "STICKY_TODO_FAMILY": "arch",
+                "XDG_CURRENT_DESKTOP": "XFCE",
+                "XDG_SESSION_DESKTOP": "xfce",
+                "DESKTOP_SESSION": "xfce",
+                "STICKY_TODO_TRAY_HOST": "1",
+                "STICKY_TODO_EXTENSIONS": "none",
+            }
+        )
+        self.assertIn("pacman -S --needed", text)
+        self.assertIn("python-gobject", text)
+        self.assertIn("libayatana-appindicator", text)
+        self.assertNotIn("libayatana-appindicator-gtk3", text)
+        self.assertNotIn("gnome-shell-extension", text)
+
+    def test_print_deps_gnome_recommends_extension_without_requiring_it(self):
+        text = self._print_deps(
+            {
+                "STICKY_TODO_FAMILY": "debian",
+                "XDG_CURRENT_DESKTOP": "ubuntu:GNOME",
+                "XDG_SESSION_DESKTOP": "ubuntu",
+                "DESKTOP_SESSION": "ubuntu",
+                "STICKY_TODO_TRAY_HOST": "0",
+                "STICKY_TODO_EXTENSIONS": "none",
+            }
+        )
+        self.assertIn("family=debian\n", text)
+        self.assertIn("apt-get install", text)
+        self.assertIn("gir1.2-ayatanaappindicator3-0.1", text)
+        self.assertIn("recommend_extension=yes\n", text)
+        self.assertIn("gnome-shell-extension-appindicator", text)
+        self.assertIn("可选", text)
+        self.assertIn("不是运行所必需的", text)
+
 
 if __name__ == "__main__":
     unittest.main()

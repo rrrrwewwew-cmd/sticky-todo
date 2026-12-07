@@ -61,12 +61,13 @@ def main(argv: list[str] | None = None) -> int:
     except (ImportError, ValueError) as exc:
         text = str(exc)
         if "gi" in text or "Gtk" in text or "namespace" in text or "typelib" in text:
-            print(
-                "缺少 PyGObject / GTK 绑定。请安装：\n"
-                "  sudo apt install python3-gi gir1.2-gtk-3.0 "
-                "gir1.2-notify-0.7 gir1.2-ayatanaappindicator3-0.1",
-                file=sys.stderr,
-            )
+            try:
+                from sticky_todo.linux_deps import dependency_help
+
+                hint = dependency_help()
+            except Exception:
+                hint = "缺少 PyGObject / GTK 绑定。请安装 Python 3 的 GTK 3、libnotify 和 Ayatana AppIndicator 绑定。"
+            print(hint, file=sys.stderr)
             return 1
         raise
     return run(argv)

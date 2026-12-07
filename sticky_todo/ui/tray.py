@@ -1,9 +1,9 @@
 """Status icon via Ayatana AppIndicator, with the older AppIndicator as fallback.
 
-GNOME 42 on Wayland does not ship a legacy Xembed tray. Ayatana AppIndicator
-talks to the shell extension (``ubuntu-appindicators@ubuntu.com`` on Ubuntu,
-or ``appindicatorsupport@rgcjonas.gmail.com`` elsewhere) over D-Bus, which
-works on Wayland.
+Both speak StatusNotifierItem over D-Bus. KDE Plasma, Cinnamon, XFCE (with a
+status-notifier plugin), and MATE can show that icon directly. GNOME shows it
+when an AppIndicator extension is enabled. The window still runs without a
+tray; closing it quits instead of hiding.
 """
 
 from __future__ import annotations
@@ -18,14 +18,33 @@ from gi.repository import Gtk
 
 from sticky_todo.i18n import t
 from sticky_todo.paths import icon_file
+from sticky_todo.session import is_gnome_session
 
 log = logging.getLogger(__name__)
 
-# Kept for older callers. The window shows t("tray_missing") instead.
+# Generic Chinese text. It must not assume a GNOME session. The window
+# appends the GNOME-only hint when the session actually is GNOME.
 TRAY_MISSING_TEXT = (
-    "未加载系统托盘。关闭窗口会直接退出，到点提醒也会停止。"
-    "请安装 gir1.2-ayatanaappindicator3，并在 GNOME 中启用 AppIndicator 扩展。"
+    "没有可用的系统托盘。关闭窗口会直接退出，到点提醒也会停止。"
+    "请安装系统提供的 Ayatana AppIndicator 或 AppIndicator 状态图标组件。"
 )
+
+
+def tray_notice_text(gnome: bool | None = None, *, library_missing: bool = True) -> str:
+    """User-facing tray warning.
+
+    The extension sentence is added only for a GNOME session. When the
+    AppIndicator library is already installed, the text does not ask the
+    user to install it again.
+    """
+    if gnome is None:
+        gnome = is_gnome_session()
+    text = t("tray_missing") if library_missing else t("tray_host_missing")
+    if gnome:
+        extra = t("tray_missing_gnome")
+        if extra:
+            text = f"{text} {extra}"
+    return text
 
 
 def _indicator_module():

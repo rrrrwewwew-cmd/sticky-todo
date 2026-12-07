@@ -20,7 +20,8 @@ from sticky_todo.paths import APP_ID, data_file, icon_file
 from sticky_todo.reminders import SUMMARY_LIMIT, collect_reminders, mark_reminded
 from sticky_todo.store import Store
 from sticky_todo.ui.resources import ensure_icons
-from sticky_todo.ui.tray import TRAY_MISSING_TEXT, try_create_tray
+from sticky_todo.session import should_warn_tray, status_notifier_host_present
+from sticky_todo.ui.tray import tray_notice_text, try_create_tray
 from sticky_todo.ui.window import Notice, StickyWindow
 
 log = logging.getLogger(__name__)
@@ -101,9 +102,11 @@ class StickyApplication(Gtk.Application):
             on_pin=self._toggle_pin,
             on_quit=self.quit_app,
         )
+        host = status_notifier_host_present()
         self.win.tray_available = self.tray is not None
-        if self.tray is None and not self.model.data.settings.dismissed_tray_warning:
-            self.win.add_notice(Notice(t("tray_missing"), "tray"))
+        if should_warn_tray(indicator_created=self.tray is not None, host_present=host):
+            if not self.model.data.settings.dismissed_tray_warning:
+                self.win.add_notice(Notice(tray_notice_text(library_missing=self.tray is None), "tray"))
 
     def _toggle_pin(self) -> None:
         if self.win is not None:
