@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Install 便签待办 into the current user's home directory. No root required
-# unless --install-deps is passed.
+# unless --install-deps is passed. Dependencies follow apt, dnf, or pacman.
+# The GNOME AppIndicator extension is never required.
 set -euo pipefail
 
 SOURCE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -12,31 +13,24 @@ ICON_ROOT="${HOME}/.local/share/icons/hicolor"
 DESKTOP_ID="dev.stickytodo.StickyTodo"
 TEMPLATE="${SOURCE}/packaging/sticky-todo.desktop.in"
 
-REQUIRED=(
-  python3-gi
-  gir1.2-gtk-3.0
-  gir1.2-notify-0.7
-  gir1.2-ayatanaappindicator3-0.1
-)
-# The shell extension is what actually draws the icon on GNOME. The app still
-# runs without it; the window just has no tray.
-RECOMMENDED=(
-  gnome-shell-extension-appindicator
-)
-DEPS=("${REQUIRED[@]}" "${RECOMMENDED[@]}")
-
 INSTALL_DEPS=0
 AUTOSTART=1
+ACTION=install
 
 usage() {
   cat <<'EOF'
 用法：
   ./install.sh [--install-deps] [--no-autostart]
+  ./install.sh --print-deps
   ./install.sh --uninstall
 
-  --install-deps   用 apt 安装 GTK、通知和托盘依赖（需要 sudo）
+  --install-deps   安装 GTK、通知和托盘库（apt、dnf 或 pacman，需要 sudo）
+  --print-deps     只打印将使用的依赖，不复制文件
   --no-autostart   不写入开机自启
   --uninstall      移除程序、桌面项、图标和自启项（保留便签数据）
+
+GNOME 的 AppIndicator 扩展不是必需项。只在 GNOME 会话里、并且还没有
+状态图标时，脚本才会建议安装它。
 EOF
 }
 
@@ -44,6 +38,7 @@ while [[ $# -gt 0 ]]; do
   case "$1" in
     --install-deps) INSTALL_DEPS=1 ;;
     --no-autostart) AUTOSTART=0 ;;
+    --print-deps) ACTION=print-deps ;;
     --uninstall) ACTION=uninstall ;;
     -h|--help) usage; exit 0 ;;
     *) echo "未知参数：$1" >&2; usage >&2; exit 2 ;;
@@ -51,7 +46,16 @@ while [[ $# -gt 0 ]]; do
   shift
 done
 
-ACTION="${ACTION:-install}"
+deps_py() {
+  PYTHONPATH="${SOURCE}" python3 -m sticky_todo.linux_deps "$@"
+}
+
+load_deps() {
+  local report
+  report="$(deps_py shell)" || exit 1
+  # shellcheck disable=SC2086
+  eval "${report}"
+}
 
 remove_icons() {
   local rel
@@ -84,28 +88,24 @@ if [[ "${ACTION}" == "uninstall" ]]; then
   exit 0
 fi
 
-if [[ "${INSTALL_DEPS}" -eq 1 ]]; then
-  sudo apt-get update
-  sudo apt-get install -y "${DEPS[@]}"
+if [[ "${ACTION}" == "print-deps" ]]; then
+  deps_py shell
+  deps_py messages
+  exit 0
 fi
 
-missing=()
-for pkg in "${REQUIRED[@]}"; do
-  if ! dpkg -s "${pkg}" >/dev/null 2>&1; then
-    missing+=("${pkg}")
-  fi
-done
-recommended_missing=()
-for pkg in "${RECOMMENDED[@]}"; do
-  if ! dpkg -s "${pkg}" >/dev/null 2>&1; then
-    recommended_missing+=("${pkg}")
-  fi
-done
+load_deps
 
-if [[ ${#missing[@]} -gt 0 ]]; then
-  echo "还缺少这些软件包：${missing[*]}" >&2
-  echo "可以运行： ./install.sh --install-deps" >&2
-  echo "或： sudo apt install ${missing[*]}" >&2
+if [[ "${INSTALL_DEPS}" -eq 1 ]]; then
+  if [[ -z "${install_required}" ]]; then
+    echo "认不出当前发行版的包管理器。请按 README 安装 PyGObject、GTK 3、libnotify 和 Ayatana AppIndicator。" >&2
+    exit 2
+  fi
+  if [[ -n "${update_command}" ]]; then
+    bash -c "${update_command}"
+  fi
+  bash -c "${install_required}"
+  load_deps
 fi
 
 rm -rf "${DEST}"
@@ -153,6 +153,8 @@ if [[ "${AUTOSTART}" -eq 1 ]]; then
   mkdir -p "${AUTOSTART_DIR}"
   {
     cat "${DESKTOP_FILE}"
+    # X-GNOME-* is an extra hint for GNOME. The file in ~/.config/autostart
+    # is what other desktops read (XDG autostart).
     printf '%s\n' "X-GNOME-Autostart-enabled=true" "X-GNOME-Autostart-Delay=4"
   } > "${AUTOSTART_FILE}"
 else
@@ -175,10 +177,8 @@ else
   echo "  自启： 未写入"
 fi
 echo "  数据： ${XDG_DATA_HOME:-${HOME}/.local/share}/sticky-todo/data.json"
-if [[ ${#recommended_missing[@]} -gt 0 ]]; then
-  echo "建议再安装（托盘图标）： sudo apt install ${recommended_missing[*]}" >&2
-fi
-if [[ ${#missing[@]} -gt 0 ]]; then
-  echo "依赖还没装齐，装好之前程序起不来。" >&2
+
+deps_py messages >&2
+if [[ -n "${missing_required}" ]]; then
   exit 1
 fi

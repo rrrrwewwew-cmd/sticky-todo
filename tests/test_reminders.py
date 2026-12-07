@@ -15,7 +15,7 @@ from sticky_todo.formatting import (
 )
 from sticky_todo.model import TodoModel
 from sticky_todo.reminders import collect_reminders, mark_reminded
-from sticky_todo.theming import resolve_dark
+from sticky_todo.theming import parse_freedesktop_color_scheme, resolve_dark
 
 
 class FormattingTests(unittest.TestCase):
@@ -104,6 +104,37 @@ class ThemeTests(unittest.TestCase):
         self.assertFalse(resolve_dark("auto", "default", "Adwaita", False))
         self.assertTrue(resolve_dark("auto", None, "", True))
         self.assertEqual(resolve_dark("nope", "default", "Adwaita", False), False)
+        # Freedesktop color-scheme: 1 dark, 2 light, 0 no preference.
+        self.assertTrue(resolve_dark("auto", "default", "Adwaita", False, 1))
+        self.assertFalse(resolve_dark("auto", "default", "Yaru-dark", True, 2))
+        self.assertTrue(resolve_dark("auto", None, "Adwaita", False, 1))
+        self.assertFalse(resolve_dark("auto", "", "Breeze-dark", True, 2))
+        self.assertFalse(resolve_dark("auto", "default", "Adwaita", False, 0))
+        self.assertTrue(resolve_dark("auto", None, "Breeze", True, 0))
+        # An explicit GNOME preference still beats the portal and the theme name.
+        self.assertTrue(resolve_dark("auto", "prefer-dark", "Adwaita", False, 2))
+        self.assertFalse(resolve_dark("auto", "prefer-light", "Yaru-dark", True, 1))
+        # Manual light or dark ignores the desktop until the user returns to auto.
+        self.assertTrue(resolve_dark("dark", None, "Adwaita", False, 2))
+        self.assertFalse(resolve_dark("light", "prefer-dark", "Adwaita-dark", True, 1))
+
+    def test_parse_freedesktop_color_scheme(self):
+        class Packed:
+            def __init__(self, inner):
+                self._inner = inner
+
+            def unpack(self):
+                return self._inner
+
+        self.assertEqual(parse_freedesktop_color_scheme(1), 1)
+        self.assertEqual(parse_freedesktop_color_scheme(2), 2)
+        self.assertEqual(parse_freedesktop_color_scheme(0), 0)
+        self.assertEqual(parse_freedesktop_color_scheme("prefer-dark"), 1)
+        self.assertEqual(parse_freedesktop_color_scheme("prefer-light"), 2)
+        self.assertEqual(parse_freedesktop_color_scheme((Packed(1),)), 1)
+        self.assertIsNone(parse_freedesktop_color_scheme(None))
+        self.assertIsNone(parse_freedesktop_color_scheme(9))
+        self.assertIsNone(parse_freedesktop_color_scheme(True))
 
 
 if __name__ == "__main__":

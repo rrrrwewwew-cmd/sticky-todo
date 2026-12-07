@@ -82,8 +82,10 @@ def exercise(directory: Path | None = None) -> None:
         window.theme.apply()
         model.data.settings.theme = "dark"
         window.theme.apply()
+        assert window.theme.is_dark() is True
         model.data.settings.theme = "light"
         window.theme.apply()
+        assert window.theme.is_dark() is False
         model.data.settings.theme = "auto"
         window.theme.apply()
         _drain(40)

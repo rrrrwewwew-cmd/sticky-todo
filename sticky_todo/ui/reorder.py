@@ -1,7 +1,7 @@
 """Pointer-grab reorder for a Gtk.ListBox.
 
 Uses a widget grab instead of the drag-and-drop protocol so the same code
-works on X11 and GNOME Wayland. The insertion math lives in
+works on X11 and Wayland. The insertion math lives in
 ``sticky_todo.model.insertion_index`` and is unit-tested without a display.
 """
 

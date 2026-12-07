@@ -22,9 +22,11 @@ from sticky_todo.theming import THEME_MODES
 from sticky_todo.ui.list_popover import ListPopover
 from sticky_todo.ui.reorder import ReorderController
 from sticky_todo.ui.task_row import TaskRow
+from sticky_todo.session import should_hide_to_tray, status_notifier_host_present
 from sticky_todo.ui.theme import ThemeController
+from sticky_todo.ui.tray import tray_notice_text
 from sticky_todo.ui.widgets import icon_image, wrapped_label
-from sticky_todo.ui.windowing import is_x11_display, style_popover
+from sticky_todo.ui.windowing import apply_keep_above, is_x11_display, place_popup_above, style_popover
 
 log = logging.getLogger(__name__)
 
@@ -405,7 +407,7 @@ class StickyWindow(Gtk.Window):
 
     def apply_pin(self) -> None:
         pinned = bool(self.model.data.window.pinned)
-        self.set_keep_above(pinned)
+        apply_keep_above(self, pinned)
         self.pin_btn.handler_block(self._pin_handler)
         self.pin_btn.set_active(pinned)
         self.pin_btn.handler_unblock(self._pin_handler)
@@ -497,9 +499,18 @@ class StickyWindow(Gtk.Window):
             self.allow_close = True
             self.destroy()
 
+    def _can_hide_to_tray(self) -> bool:
+        if self.allow_close or not self.tray_available:
+            return False
+        return should_hide_to_tray(
+            tray_available=True,
+            allow_close=False,
+            host_present=status_notifier_host_present(),
+        )
+
     def request_hide(self) -> None:
         self.save_geometry()
-        if self.tray_available:
+        if self._can_hide_to_tray():
             self.hide()
         else:
             self.iconify()
@@ -1359,22 +1370,15 @@ class StickyWindow(Gtk.Window):
         def on_show(*_args) -> None:
             self._popover_holds += 1
             if self._popover_holds == 1 and self.model.data.window.pinned:
-                self.set_keep_above(False)
+                apply_keep_above(self, False)
 
         def on_map(*_args) -> None:
-            gdk_win = popover.get_window()
-            if gdk_win is not None:
-                try:
-                    gdk_win.raise_()
-                    if self.model.data.window.pinned:
-                        gdk_win.set_keep_above(True)
-                except Exception:
-                    pass
+            place_popup_above(popover.get_window(), self.model.data.window.pinned)
 
         def on_closed(*_args) -> None:
             self._popover_holds = max(0, self._popover_holds - 1)
             if self._popover_holds == 0 and self.model.data.window.pinned and not self._dead:
-                self.set_keep_above(True)
+                apply_keep_above(self, True)
 
         popover.connect("show", on_show)
         popover.connect("map", on_map)
@@ -1563,7 +1567,7 @@ class StickyWindow(Gtk.Window):
             return
         notice = self._notices[0]
         if notice.key == "tray":
-            text = t("tray_missing")
+            text = tray_notice_text(library_missing=not self.tray_available)
         elif notice.key == "corrupt":
             text = t("corrupt_data")
         else:
@@ -1678,7 +1682,7 @@ class StickyWindow(Gtk.Window):
 
     def _on_delete(self, *_args):
         self.save_geometry()
-        if self.tray_available and not self.allow_close:
+        if self._can_hide_to_tray():
             self.hide()
             return True
         return False

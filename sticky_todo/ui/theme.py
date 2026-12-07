@@ -7,11 +7,42 @@ import logging
 import gi
 
 gi.require_version("Gtk", "3.0")
-from gi.repository import Gdk, Gio, Gtk
+from gi.repository import Gdk, Gio, GLib, Gtk
 
-from sticky_todo.theming import resolve_dark
+from sticky_todo.session import is_gnome_session
+from sticky_todo.theming import parse_freedesktop_color_scheme, resolve_dark
 
 log = logging.getLogger(__name__)
+
+
+def _settings_with_key(schema_id: str, key: str):
+    """Open a GSettings schema only when it is installed.
+
+    ``Gio.Settings.new`` aborts the process when the schema is missing, so a
+    missing ``org.freedesktop.appearance`` or GNOME schema must be detected
+    with a lookup first.
+    """
+    try:
+        source = Gio.SettingsSchemaSource.get_default()
+    except Exception:
+        return None
+    if source is None:
+        return None
+    try:
+        schema = source.lookup(schema_id, True)
+    except Exception:
+        return None
+    if schema is None:
+        return None
+    try:
+        if not schema.has_key(key):
+            return None
+    except Exception:
+        return None
+    try:
+        return Gio.Settings.new(schema_id)
+    except Exception:
+        return None
 
 
 def build_css(
@@ -364,7 +395,13 @@ CSS_DARK = build_css(
 
 
 class ThemeController:
-    """Apply the sticky palette and follow GNOME color-scheme when mode is auto."""
+    """Apply the sticky palette.
+
+    Manual light or dark (from the menu, stored in the local JSON) overrides
+    the desktop. Auto follows GNOME's color-scheme on a GNOME session, and on
+    every session follows the Freedesktop color-scheme (portal or GSettings)
+    and the GTK theme / prefer-dark flag.
+    """
 
     def __init__(self, window: Gtk.Window, get_mode):
         self.window = window
@@ -373,6 +410,14 @@ class ThemeController:
         self.provider.connect("parsing-error", self._on_css_error)
         self._applying = False
         self._gnome = None
+        self._freedesktop = None
+        self._bus = None
+        self._portal_sub = 0
+        self._portal_scheme: int | None = None
+        self._portal_known = False
+        # A leftover GNOME key on a KDE or XFCE install must not override
+        # that desktop. Only a GNOME session treats the GNOME key as authoritative.
+        self._watch_gnome = is_gnome_session()
         screen = Gdk.Screen.get_default()
         if screen is not None:
             Gtk.StyleContext.add_provider_for_screen(
@@ -380,16 +425,101 @@ class ThemeController:
                 self.provider,
                 Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION,
             )
-        try:
-            settings = Gio.Settings.new("org.gnome.desktop.interface")
-            settings.connect("changed::color-scheme", lambda *_a: self.apply())
-            self._gnome = settings
-        except Exception:
-            self._gnome = None
+        if self._watch_gnome:
+            self._gnome = _settings_with_key("org.gnome.desktop.interface", "color-scheme")
+            if self._gnome is not None:
+                self._gnome.connect("changed::color-scheme", lambda *_a: self.apply())
+        self._freedesktop = _settings_with_key("org.freedesktop.appearance", "color-scheme")
+        if self._freedesktop is not None:
+            self._freedesktop.connect("changed::color-scheme", lambda *_a: self.apply())
+        self._watch_portal()
         gtk_settings = Gtk.Settings.get_default()
         if gtk_settings is not None:
             gtk_settings.connect("notify::gtk-theme-name", lambda *_a: self.apply())
+            try:
+                gtk_settings.connect(
+                    "notify::gtk-application-prefer-dark-theme",
+                    lambda *_a: self.apply(),
+                )
+            except Exception:
+                pass
         self.apply()
+
+    def _watch_portal(self) -> None:
+        try:
+            bus = Gio.bus_get_sync(Gio.BusType.SESSION, None)
+        except Exception:
+            return
+        self._bus = bus
+        try:
+            self._portal_sub = bus.signal_subscribe(
+                "org.freedesktop.portal.Desktop",
+                "org.freedesktop.portal.Settings",
+                "SettingChanged",
+                "/org/freedesktop/portal/desktop",
+                None,
+                Gio.DBusSignalFlags.NONE,
+                self._on_portal_setting,
+            )
+        except Exception:
+            self._portal_sub = 0
+        self._portal_scheme = self._read_portal_scheme()
+        self._portal_known = True
+
+    def _on_portal_setting(self, _connection, _sender, _path, _interface, _signal, params, *_rest) -> None:
+        try:
+            namespace, key, value = params.unpack()
+        except Exception:
+            self.apply()
+            return
+        if namespace != "org.freedesktop.appearance" or key != "color-scheme":
+            return
+        self._portal_scheme = parse_freedesktop_color_scheme(value)
+        self._portal_known = True
+        self.apply()
+
+    def _read_portal_scheme(self) -> int | None:
+        if self._bus is None:
+            return None
+        try:
+            result = self._bus.call_sync(
+                "org.freedesktop.portal.Desktop",
+                "/org/freedesktop/portal/desktop",
+                "org.freedesktop.portal.Settings",
+                "Read",
+                GLib.Variant("(ss)", ("org.freedesktop.appearance", "color-scheme")),
+                GLib.VariantType.new("(v)"),
+                Gio.DBusCallFlags.NONE,
+                400,
+                None,
+            )
+            unpacked = result.unpack()
+            value = unpacked[0] if isinstance(unpacked, (list, tuple)) and unpacked else unpacked
+            return parse_freedesktop_color_scheme(value)
+        except Exception:
+            return None
+
+    def _read_gsettings_scheme(self) -> int | None:
+        if self._freedesktop is None:
+            return None
+        try:
+            return parse_freedesktop_color_scheme(self._freedesktop.get_uint("color-scheme"))
+        except Exception:
+            try:
+                return parse_freedesktop_color_scheme(self._freedesktop.get_value("color-scheme"))
+            except Exception:
+                return None
+
+    def _freedesktop_scheme(self) -> int | None:
+        portal = self._portal_scheme if self._portal_known else None
+        gsettings = self._read_gsettings_scheme()
+        if portal in (1, 2):
+            return portal
+        if gsettings in (1, 2):
+            return gsettings
+        if portal is not None:
+            return portal
+        return gsettings
 
     def apply(self) -> None:
         if self._applying:
@@ -411,7 +541,7 @@ class ThemeController:
 
     def is_dark(self) -> bool:
         scheme = None
-        if self._gnome is not None:
+        if self._watch_gnome and self._gnome is not None:
             try:
                 scheme = self._gnome.get_string("color-scheme")
             except Exception:
@@ -422,9 +552,21 @@ class ThemeController:
         if gtk_settings is not None:
             theme_name = gtk_settings.get_property("gtk-theme-name") or ""
             prefer = bool(gtk_settings.get_property("gtk-application-prefer-dark-theme"))
-        return resolve_dark(self.get_mode(), scheme, theme_name, prefer)
+        return resolve_dark(
+            self.get_mode(),
+            scheme,
+            theme_name,
+            prefer,
+            self._freedesktop_scheme(),
+        )
 
     def detach(self) -> None:
+        if self._bus is not None and self._portal_sub:
+            try:
+                self._bus.signal_unsubscribe(self._portal_sub)
+            except Exception:
+                pass
+            self._portal_sub = 0
         screen = Gdk.Screen.get_default()
         if screen is not None:
             Gtk.StyleContext.remove_provider_for_screen(screen, self.provider)
