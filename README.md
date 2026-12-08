@@ -4,6 +4,8 @@
 
 适合常见的 Linux 桌面，包括 GNOME、KDE Plasma、Cinnamon、XFCE，以及同类环境。Ubuntu 22.04 / 24.04 的 GNOME（Wayland）同样适用，安装位置和以前一样，都在当前用户的 `~/.local`。界面是 Python + GTK 3，不用 Electron，也不用浏览器。托盘走 Ayatana AppIndicator（StatusNotifierItem），在 Wayland 上不依赖旧的 Xembed 托盘。提醒走 libnotify。置顶用 GTK 的 `keep-above`：X11 上是窗口管理器的置顶状态，Wayland 上由 GTK 交给合成器，不调用 X11 接口。合成器如果忽略置顶，窗口仍然能用，有托盘时托盘也能把它叫回来。
 
+![便签待办界面](docs/screenshot.png)
+
 ## 能做什么
 
 - 多张清单（第一次启动会有「工作」和「个人」），可以新建、重命名、删除。至少保留一张。
@@ -218,6 +220,8 @@ MIT. See `LICENSE`. Copyright (c) 2026 li.
 Sticky Todo (便签待办) is a desktop sticky-note todo list for common Linux desktops: GNOME, KDE Plasma, Cinnamon, XFCE, and similar sessions. Ubuntu 22.04 and 24.04 with GNOME on Wayland remain supported, with the same per-user install under `~/.local`. It uses Python and GTK 3. Lists and tasks stay on this computer. There is no account and no cloud sync.
 
 The tray uses Ayatana AppIndicator (StatusNotifierItem), which Wayland desktops can show without the legacy Xembed tray. Notifications use libnotify. Always-on-top uses GTK `keep-above` and does not call X11-only APIs on Wayland. A compositor may ignore keep-above; the window still works, and a tray can show it again.
+
+![Sticky Todo window](docs/screenshot.png)
 
 ### Dependencies
 
